@@ -13,7 +13,9 @@ permissions:
 
 jobs:
 
-  # JOB 1 : Tests unitaires
+  # ==========================================================
+  # JOB 1 : Continuous Integration (Build & Unit Tests)
+  # ==========================================================
   unit-tests:
     name: Build & Unit Tests
     runs-on: ubuntu-latest
@@ -59,7 +61,9 @@ jobs:
           path: './TestResults/UnitTests/*.trx'
           reporter: 'dotnet-trx'
 
-  # JOB 2 : Tests d'intégration avec SQL Server
+  # ==========================================================
+  # JOB 2 : Integration Tests with SQL Server
+  # ==========================================================
   integration-test:
     name: Integration Tests (SQL Server)
     runs-on: ubuntu-latest
@@ -121,3 +125,50 @@ jobs:
           name: 'Report - Integration Tests'
           path: './TestResults/IntegrationTests/*.trx'
           reporter: 'dotnet-trx'
+
+  # ==========================================================
+  # JOB 3 : Continuous Delivery (Docker Build & Push)
+  # ==========================================================
+  build-and-push-docker:
+    name: Build & Push Docker Image
+    needs: [integration-test]
+    runs-on: ubuntu-latest
+
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    steps:
+      # 1. Récupérer le code source
+      - name: Récupérer le code source
+        uses: actions/checkout@v4
+
+      # 2. Configurer Docker Buildx
+      - name: Configurer Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 3. Connexion à DockerHub
+      - name: Connexion au registre Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 4. Extraire les métadonnées (Tags et Labels)
+      - name: Extraire les métadonnées
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/productcatalog-api
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short
+            type=ref,event=branch
+
+      # 5. Construire et publier l'image Docker
+      - name: Construire et publier l'image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
